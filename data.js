@@ -25,6 +25,61 @@ const firebaseConfig = {
 
 let fbApp = null, fbDb = null;
 
+// ------------------------------------------------------------
+// CUENTAS QUE CAMBIARON DE NOMBRE
+// Clave = nombre viejo (o variante que el sistema de origen ya manda),
+// en MAYÚSCULAS. Valor = nombre con el que debe verse en la app.
+// Se aplica al cargar: el historial guardado bajo el nombre viejo (en los
+// archivos estáticos y en Firestore) aparece bajo el nombre nuevo, y lo que
+// se cargue después (con cualquiera de estos nombres) se junta en la misma
+// cuenta. No hace falta tocar Firebase ni los archivos grandes de historia.
+// Para agregar otro cambio de nombre, basta con sumar una línea aquí
+// (y su equivalente en CLIENTE_OVERRIDE de upload.js).
+// ------------------------------------------------------------
+const CLIENTE_RENAME = {
+  'ONLY SPORT': 'NOS TIENDA 2010',
+  'INVERSIONES ONLY SPORT, C.A.': 'NOS TIENDA 2010',
+  'N.O.S. TIENDA 2010, C.A.': 'NOS TIENDA 2010',
+  'CALZADO FINO': 'INTL. COMMERCE',
+  'CALZADO FINO, S.A.': 'INTL. COMMERCE',
+  'INTL. COMMERCE SERVICE GROUP. CORP.': 'INTL. COMMERCE',
+  'INTL. COMMERCE SERVICE GROUP CORP.': 'INTL. COMMERCE'
+};
+// nombre nuevo -> nombres con los que realmente está guardado en los datos
+// (se llena solo mientras se renombra; sirve para leer las carpetas viejas de Firestore)
+const CLIENTE_ORIGINALES = {};
+
+function nombreRenombrado(name) {
+  const nuevo = CLIENTE_RENAME[String(name).toUpperCase()];
+  return nuevo && nuevo !== name ? nuevo : null;
+}
+
+/** Cambia, dentro de un objeto cuyas claves son clientes, los nombres viejos por los nuevos. */
+function renameClienteKeys(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  for (const key of Object.keys(obj)) {
+    const nuevo = nombreRenombrado(key);
+    if (!nuevo) continue;
+    (CLIENTE_ORIGINALES[nuevo] = CLIENTE_ORIGINALES[nuevo] || new Set()).add(key);
+    const valor = obj[key];
+    delete obj[key];
+    if (obj[nuevo] === undefined) obj[nuevo] = valor;
+    else if (Array.isArray(valor) && Array.isArray(obj[nuevo])) {
+      for (const x of valor) if (!obj[nuevo].includes(x)) obj[nuevo].push(x);
+    } else if (valor && valor.hist && obj[nuevo] && obj[nuevo].hist) {
+      mergeClientePeriodo(obj, { [nuevo]: valor });
+    } else if (valor && typeof valor === 'object' && obj[nuevo] && typeof obj[nuevo] === 'object') {
+      for (const k2 in valor) if (obj[nuevo][k2] === undefined) obj[nuevo][k2] = valor[k2];
+    }
+  }
+  return obj;
+}
+
+function renameNavClientes(nav) {
+  for (const region in nav || {}) for (const pais in nav[region]) renameClienteKeys(nav[region][pais]);
+  return nav;
+}
+
 async function initFirebase() {
   const { initializeApp } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js');
   const { getFirestore, collection, getDocs, doc, getDoc, setDoc } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js');
@@ -59,10 +114,14 @@ async function loadAllData() {
     fetchJSON('./data/shard_map.json')
   ]);
 
+  renameNavClientes(nav);
+  renameClienteKeys(clientePeriodo);
+  renameClienteKeys(shardMap);
+
   try {
     const fb = await initFirebase();
     const navSnap = await fb.getDoc(fb.doc(fb.db, 'monthly_uploads_meta', 'nav_updates'));
-    if (navSnap.exists()) mergeNav(nav, navSnap.data().nav || {});
+    if (navSnap.exists()) mergeNav(nav, renameNavClientes(navSnap.data().nav || {}));
   } catch (err) {
     console.warn('No se pudo traer el aviso de cuentas nuevas (nav_updates):', err);
   }
@@ -92,7 +151,7 @@ async function ensureClienteDataLoaded(state, clienteNames) {
     const shardsArr = Array.from(shardsNeeded);
     const parts = await Promise.all(shardsArr.map(s => fetchJSON(`./data/sucursal_periodo_${s}.json`)));
     for (let i = 0; i < shardsArr.length; i++) {
-      mergeSucursalPeriodo(state.sucursalPeriodo, parts[i]);
+      mergeSucursalPeriodo(state.sucursalPeriodo, renameClienteKeys(parts[i]));
       state.loadedShards.add(shardsArr[i]);
     }
   }
@@ -106,13 +165,18 @@ async function ensureClienteDataLoaded(state, clienteNames) {
         try {
           // Cada cliente tiene su propia "subcolección" con un documento
           // chico por mes (no un solo documento gigante que va creciendo).
-          const periodsCol = fb.collection(fb.db, 'monthly_uploads_by_client', clientDocId(cliente), 'periods');
-          const snap = await fb.getDocs(periodsCol);
-          snap.forEach(docSnap => {
-            const data = docSnap.data();
-            mergeClientePeriodo(state.clientePeriodo, data.cliente_periodo || {});
-            mergeSucursalPeriodo(state.sucursalPeriodo, data.sucursal_periodo || {});
-          });
+          // Si la cuenta cambió de nombre, sus meses viejos siguen guardados en
+          // la carpeta del nombre anterior: se leen también y se juntan.
+          const carpetas = [cliente].concat(Array.from(CLIENTE_ORIGINALES[cliente] || []));
+          for (const carpeta of carpetas) {
+            const periodsCol = fb.collection(fb.db, 'monthly_uploads_by_client', clientDocId(carpeta), 'periods');
+            const snap = await fb.getDocs(periodsCol);
+            snap.forEach(docSnap => {
+              const data = docSnap.data();
+              mergeClientePeriodo(state.clientePeriodo, renameClienteKeys(data.cliente_periodo || {}));
+              mergeSucursalPeriodo(state.sucursalPeriodo, renameClienteKeys(data.sucursal_periodo || {}));
+            });
+          }
         } catch (err) {
           console.warn('No se pudo traer Firestore para', cliente, err);
         }
