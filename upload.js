@@ -36,6 +36,7 @@ function remapRegion(pais, rawRegion) {
 // manualmente una vez.
 const PAIS_OVERRIDE = {
   'CALZADO FINO': 'GUATEMALA',
+  'INTL. COMMERCE': 'GUATEMALA',
   'RAVENNA': 'ZONA LIBRE DE COLON'
 };
 
@@ -45,8 +46,15 @@ const PAIS_OVERRIDE = {
 const CLIENTE_OVERRIDE = {
   'FASHION USA ATHLETICS DR S.R.L.': 'FASHION USA',
   'BEAUTY-LOOK N.V.': 'SHOE BALOO',
-  'INVERSIONES ONLY SPORT, C.A.': 'ONLY SPORT',
-  'DISTRIBUIDORA SPORT MAX, C.A.': 'SPORT MAX'
+  'DISTRIBUIDORA SPORT MAX, C.A.': 'SPORT MAX',
+  // Cuentas que cambiaron de nombre (mismo negocio). Ver también CLIENTE_RENAME en data.js.
+  'INVERSIONES ONLY SPORT, C.A.': 'NOS TIENDA 2010',
+  'ONLY SPORT': 'NOS TIENDA 2010',
+  'N.O.S. TIENDA 2010, C.A.': 'NOS TIENDA 2010',
+  'CALZADO FINO, S.A.': 'INTL. COMMERCE',
+  'CALZADO FINO': 'INTL. COMMERCE',
+  'INTL. COMMERCE SERVICE GROUP. CORP.': 'INTL. COMMERCE',
+  'INTL. COMMERCE SERVICE GROUP CORP.': 'INTL. COMMERCE'
 };
 
 let _knownClienteIndex = null;
